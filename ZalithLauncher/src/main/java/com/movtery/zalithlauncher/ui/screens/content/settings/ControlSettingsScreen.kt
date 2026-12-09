@@ -177,6 +177,8 @@ fun ControlSettingsScreen(
                 ) {
                     val mouseSize = ControlSettings.mouseSize.state
 
+                    ApplyOneCursorToArrowAndLinkButton(submitError = submitError)
+
                     var arrowMouseOperation by remember { mutableStateOf<MousePointerOperation>(MousePointerOperation.None) }
                     MousePointerCard(
                         modifier = Modifier.fillMaxWidth(),
@@ -641,6 +643,52 @@ private sealed interface MousePointerOperation {
     data object Reset: MousePointerOperation
     /** 变更鼠标热点 */
     data object Hotspot: MousePointerOperation
+}
+
+@Composable
+private fun ApplyOneCursorToArrowAndLinkButton(
+    submitError: (ErrorViewModel.ThrowableMessage) -> Unit
+) {
+    val context = LocalContext.current
+    val picker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { result ->
+        if (result != null) {
+            TaskSystem.submitTask(
+                Task.runTask(
+                    dispatcher = Dispatchers.IO,
+                    task = {
+                        context.copyLocalFile(result, arrowPointerFile)
+                        if (!(arrowPointerFile.isImageFile() || arrowPointerFile.isCustomCursorFile())) {
+                            error("The selected file is not an image!")
+                        }
+                        arrowPointerFile.copyTo(linkPointerFile, overwrite = true)
+                        LocalFileRevisions.notifyChanged(arrowPointerFile)
+                        LocalFileRevisions.notifyChanged(linkPointerFile)
+                    },
+                    onError = { th ->
+                        FileUtils.deleteQuietly(arrowPointerFile)
+                        FileUtils.deleteQuietly(linkPointerFile)
+                        LocalFileRevisions.notifyChanged(arrowPointerFile)
+                        LocalFileRevisions.notifyChanged(linkPointerFile)
+                        submitError(
+                            ErrorViewModel.ThrowableMessage(
+                                title = androidText(R.string.error_import_image),
+                                message = androidText(th.getMessageOrToString())
+                            )
+                        )
+                    }
+                )
+            )
+        }
+    }
+
+    IconTextButton(
+        onClick = { picker.launch(arrayOf("*/*")) },
+        painter = painterResource(R.drawable.ic_mouse_filled),
+        contentDescription = "Un cursor para flecha y mano",
+        text = "Un cursor para flecha y mano"
+    )
 }
 
 @Composable
