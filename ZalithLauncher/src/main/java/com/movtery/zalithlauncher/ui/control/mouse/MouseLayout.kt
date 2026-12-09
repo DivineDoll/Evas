@@ -326,12 +326,21 @@ fun MousePointer(
         CursorShape.NotAllowed -> R.drawable.img_mouse_pointer_not_allowed
     }
 
-    LocalImage(
-        model = rememberLocalImageModel(mouseFile),
-        modifier = modifier.size(mouseSize),
-        fallback = painterResource(defaultRes),
-        contentScale = ContentScale.Fit,
-        alignment = if (centerIcon) Alignment.Center else Alignment.TopStart,
-        crossfade = crossfade
-    )
+    val customCursor = rememberCustomCursor(mouseFile)
+    if (customCursor != null) {
+        CustomCursorImage(
+            cursor = customCursor,
+            modifier = modifier.size(mouseSize),
+            alignment = if (centerIcon) Alignment.Center else Alignment.TopStart
+        )
+    } else {
+        LocalImage(
+            model = rememberLocalImageModel(mouseFile),
+            modifier = modifier.size(mouseSize),
+            fallback = painterResource(defaultRes),
+            contentScale = ContentScale.Fit,
+            alignment = if (centerIcon) Alignment.Center else Alignment.TopStart,
+            crossfade = crossfade
+        )
+    }
 }

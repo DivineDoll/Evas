@@ -18,6 +18,8 @@
 
 package com.movtery.zalithlauncher.ui.screens.content.settings
 
+import com.movtery.zalithlauncher.ui.control.mouse.isCustomCursorFile
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -668,19 +670,15 @@ private fun MousePointerCard(
     )
 
     val filePicker = rememberLauncherForActivityResult(
-        contract = MediaPickerContract(
-            allowImages = true,
-            allowVideos = false,
-            allowMultiple = false
-        )
+        contract = ActivityResultContracts.OpenDocument()
     ) { result ->
         if (result != null) {
             TaskSystem.submitTask(
                 Task.runTask(
                     dispatcher = Dispatchers.IO,
                     task = {
-                        context.copyLocalFile(result[0], mousePointerFile)
-                        if (!mousePointerFile.isImageFile()) error("The selected file is not an image!")
+                        context.copyLocalFile(result, mousePointerFile)
+                        if (!(mousePointerFile.isImageFile() || mousePointerFile.isCustomCursorFile())) error("The selected file is not an image!")
                         changeOperation(MousePointerOperation.None)
                     },
                     onError = { th ->
@@ -706,7 +704,7 @@ private fun MousePointerCard(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .clickable { filePicker.launch(Unit) }
+                    .clickable { filePicker.launch(arrayOf("*/*")) }
                     .padding(all = 16.dp)
             ) {
                 TitleAndSummary(
