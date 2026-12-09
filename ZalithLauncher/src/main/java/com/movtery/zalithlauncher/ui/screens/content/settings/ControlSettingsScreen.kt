@@ -18,6 +18,7 @@
 
 package com.movtery.zalithlauncher.ui.screens.content.settings
 
+import com.movtery.zalithlauncher.ui.control.mouse.CursorPackImporter
 import com.movtery.zalithlauncher.ui.control.mouse.isCustomCursorFile
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -177,7 +178,7 @@ fun ControlSettingsScreen(
                 ) {
                     val mouseSize = ControlSettings.mouseSize.state
 
-                    ApplyOneCursorToArrowAndLinkButton(submitError = submitError)
+                    ImportCursorPackButton(submitError = submitError)
 
                     var arrowMouseOperation by remember { mutableStateOf<MousePointerOperation>(MousePointerOperation.None) }
                     MousePointerCard(
@@ -646,7 +647,7 @@ private sealed interface MousePointerOperation {
 }
 
 @Composable
-private fun ApplyOneCursorToArrowAndLinkButton(
+private fun ImportCursorPackButton(
     submitError: (ErrorViewModel.ThrowableMessage) -> Unit
 ) {
     val context = LocalContext.current
@@ -658,19 +659,22 @@ private fun ApplyOneCursorToArrowAndLinkButton(
                 Task.runTask(
                     dispatcher = Dispatchers.IO,
                     task = {
-                        context.copyLocalFile(result, arrowPointerFile)
-                        if (!(arrowPointerFile.isImageFile() || arrowPointerFile.isCustomCursorFile())) {
-                            error("The selected file is not an image!")
-                        }
-                        arrowPointerFile.copyTo(linkPointerFile, overwrite = true)
-                        LocalFileRevisions.notifyChanged(arrowPointerFile)
-                        LocalFileRevisions.notifyChanged(linkPointerFile)
+                        val targets = mapOf(
+                            "arrow" to arrowPointerFile,
+                            "link" to linkPointerFile,
+                            "ibeam" to iBeamPointerFile,
+                            "crosshair" to crossHairPointerFile,
+                            "resize_ns" to resizeNSPointerFile,
+                            "resize_ew" to resizeEWPointerFile,
+                            "resize_all" to resizeAllPointerFile,
+                            "not_allowed" to notAllowedPointerFile
+                        )
+                        val pack = context.contentResolver.openInputStream(result)?.use {
+                            CursorPackImporter.importAny(it, targets)
+                        } ?: error("Cannot open the selected file")
+                        pack.entries.forEach { LocalFileRevisions.notifyChanged(it.file) }
                     },
                     onError = { th ->
-                        FileUtils.deleteQuietly(arrowPointerFile)
-                        FileUtils.deleteQuietly(linkPointerFile)
-                        LocalFileRevisions.notifyChanged(arrowPointerFile)
-                        LocalFileRevisions.notifyChanged(linkPointerFile)
                         submitError(
                             ErrorViewModel.ThrowableMessage(
                                 title = androidText(R.string.error_import_image),
@@ -686,8 +690,8 @@ private fun ApplyOneCursorToArrowAndLinkButton(
     IconTextButton(
         onClick = { picker.launch(arrayOf("*/*")) },
         painter = painterResource(R.drawable.ic_mouse_filled),
-        contentDescription = "Un cursor para flecha y mano",
-        text = "Un cursor para flecha y mano"
+        contentDescription = "Importar cursores",
+        text = "Importar cursores (zip, .customcursor o archivo)"
     )
 }
 
