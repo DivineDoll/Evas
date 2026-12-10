@@ -669,19 +669,19 @@ private fun ImportCursorPackButton(
                             "resize_all" to resizeAllPointerFile,
                             "not_allowed" to notAllowedPointerFile
                         )
-                        val named = uris.map { uri ->
+                        val sources = uris.map { uri ->
                             val name = context.contentResolver.query(
                                 uri,
                                 arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
                                 null, null, null
                             )?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
                                 ?: uri.lastPathSegment ?: "file"
-                            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                                ?: error("Cannot open the selected file")
-                            if (bytes.size > 64 * 1024 * 1024) error("The selected file is too large")
-                            name to bytes
+                            CursorPackImporter.CursorSource(name) {
+                                context.contentResolver.openInputStream(uri)
+                                    ?: throw java.io.IOException("Cannot open the selected file")
+                            }
                         }
-                        val pack = CursorPackImporter.importFiles(named, targets)
+                        val pack = CursorPackImporter.importSources(sources, targets)
                         pack.entries.forEach { LocalFileRevisions.notifyChanged(it.file) }
                     },
                     onError = { th ->
@@ -701,7 +701,7 @@ private fun ImportCursorPackButton(
         onClick = { picker.launch(arrayOf("*/*")) },
         painter = painterResource(R.drawable.ic_mouse_filled),
         contentDescription = "Importar cursores",
-        text = "Importar cursores (varios archivos, zip o .customcursor)"
+        text = "Importar cursores (varios archivos, zip hasta 500 MB)"
     )
 }
 

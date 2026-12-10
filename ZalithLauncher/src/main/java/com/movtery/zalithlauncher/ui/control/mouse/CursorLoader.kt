@@ -55,7 +55,7 @@ class CursorImage internal constructor(
 internal class DecodedFrame(val bitmap: Bitmap, val hotX: Int, val hotY: Int)
 
 object CursorLoader {
-    private const val MAX_FILE_BYTES = 8 * 1024 * 1024
+    private const val MAX_FILE_BYTES = 100 * 1024 * 1024
 
     /** true si los primeros bytes son .ani, .cur o .ico (formatos que hay que decodificar aqui). */
     fun needsCustomDecoder(head: ByteArray): Boolean =
@@ -71,6 +71,8 @@ object CursorLoader {
         }
     } catch (e: Exception) {
         null
+    } catch (e: OutOfMemoryError) {
+        null // cursor demasiado grande para la memoria del telefono
     }
 
     fun load(input: InputStream): CursorImage? = load(readLimited(input))

@@ -6,8 +6,10 @@ package com.movtery.zalithlauncher.ui.control.mouse
 
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
+import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.util.zip.ZipInputStream
@@ -50,9 +52,18 @@ object CursorPackImporter {
     /** Si hay varios archivos para una misma forma gana el de mejor formato (animado primero). */
     private val EXT_RANK = mapOf("ani" to 0, "cur" to 1, "ico" to 2, "gif" to 3, "png" to 4)
 
-    private const val MAX_ENTRY_BYTES = 8 * 1024 * 1024
-    private const val MAX_TOTAL_BYTES = 64 * 1024 * 1024
-    private const val MAX_ENTRIES = 64
+    /** Tamano maximo de un archivo o zip elegido: 500 MB. */
+    private const val MAX_SOURCE_BYTES = 500L * 1024 * 1024
+    /** Un cursor (.ani/.cur/.png...) se lee entero en memoria: maximo 100 MB cada uno. */
+    private const val MAX_CURSOR_BYTES = 100 * 1024 * 1024
+    /** Suma maxima de cursores mantenidos en memoria mientras se lee un zip. */
+    private const val MAX_HELD_BYTES = 128L * 1024 * 1024
+    private const val MAX_MANIFEST_BYTES = 1024 * 1024
+    private const val MAX_ENTRIES = 1000
+
+    // (limites antiguos, usados por importAny/importFiles)
+    private const val MAX_ENTRY_BYTES = MAX_CURSOR_BYTES
+    private const val MAX_TOTAL_BYTES = 500 * 1024 * 1024
 
     private class Pending(val shape: String, val data: ByteArray, val hx: Int?, val hy: Int?)
 
@@ -67,6 +78,97 @@ object CursorPackImporter {
     fun importAny(input: InputStream, targets: Map<String, File>): CursorPackResult {
         val data = readLimited(input, MAX_TOTAL_BYTES)
         return if (isZip(data)) importZip(data, targets) else importSingle(data, targets)
+    }
+
+    /** Un archivo elegido por el usuario, que se abre solo cuando hace falta (no se carga entero). */
+    class CursorSource(val name: String, val open: () -> InputStream)
+
+    private class Budget(var held: Long = 0L)
+
+    /**
+     * Importa uno o varios archivos (cursores sueltos, zips, .customcursor) leyendolos en streaming.
+     * - Cada archivo o zip puede pesar hasta 500 MB; de un zip solo se leen los cursores
+     *   (.ani .cur .ico .png .gif) y el pack.json, el resto se salta sin cargarlo en memoria.
+     * - Cada cursor puede pesar hasta 100 MB (se decodifica en memoria).
+     * Todo o nada. Lanza IOException con el motivo. Llamar fuera del hilo principal.
+     */
+    fun importSources(sources: List<CursorSource>, targets: Map<String, File>): CursorPackResult {
+        if (sources.isEmpty()) throw IOException("No elegiste ningun archivo")
+        val files = LinkedHashMap<String, ByteArray>()
+        val budget = Budget()
+        var onlyLoose: ByteArray? = null
+        for (src in sources) {
+            if (sniffZip(src)) {
+                src.open().use { raw -> readZipStreaming(raw, files, budget) }
+            } else {
+                val bytes = src.open().use { readLimited(it, MAX_CURSOR_BYTES) }
+                budget.held += bytes.size
+                if (budget.held > MAX_HELD_BYTES) throw IOException("Los archivos elegidos son demasiado grandes juntos")
+                files[src.name] = bytes
+                if (sources.size == 1) onlyLoose = bytes
+            }
+        }
+        onlyLoose?.let { return importSingle(it, targets) }
+        val manifest = files["pack.json"]
+        return if (manifest != null) fromManifest(files, manifest, targets) else fromNames(files, targets)
+    }
+
+    private fun sniffZip(src: CursorSource): Boolean = src.open().use { s ->
+        val h = ByteArray(2)
+        var n = 0
+        while (n < 2) {
+            val r = s.read(h, n, 2 - n)
+            if (r < 0) break
+            n += r
+        }
+        n == 2 && h[0] == 'P'.code.toByte() && h[1] == 'K'.code.toByte()
+    }
+
+    /** Cuenta los bytes leidos y corta si el archivo supera [max]. */
+    private class CountingInputStream(source: InputStream, private val max: Long) : FilterInputStream(source) {
+        private var count = 0L
+        private fun add(n: Long) {
+            count += n
+            if (count > max) throw IOException("El archivo supera el limite de 500 MB")
+        }
+        override fun read(): Int {
+            val b = super.read()
+            if (b >= 0) add(1)
+            return b
+        }
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            val n = super.read(b, off, len)
+            if (n > 0) add(n.toLong())
+            return n
+        }
+        override fun skip(n: Long): Long {
+            val s = super.skip(n)
+            if (s > 0) add(s)
+            return s
+        }
+    }
+
+    /** Recorre el zip entrada por entrada; solo guarda en memoria los cursores y el pack.json. */
+    private fun readZipStreaming(raw: InputStream, out: MutableMap<String, ByteArray>, budget: Budget) {
+        var wantedCount = 0
+        ZipInputStream(BufferedInputStream(CountingInputStream(raw, MAX_SOURCE_BYTES), 64 * 1024)).use { zip ->
+            var entry = zip.nextEntry
+            while (entry != null) {
+                if (!entry.isDirectory) {
+                    val name = entry.name.replace('\\', '/')
+                    val ext = name.substringAfterLast('.', "").lowercase()
+                    val isManifest = name == "pack.json"
+                    if (isManifest || ext in CURSOR_EXTS) {
+                        if (++wantedCount > MAX_ENTRIES) throw IOException("El pack tiene demasiados archivos")
+                        val bytes = readLimited(zip, if (isManifest) MAX_MANIFEST_BYTES else MAX_CURSOR_BYTES)
+                        budget.held += bytes.size
+                        if (budget.held > MAX_HELD_BYTES) throw IOException("Los cursores del zip son demasiado grandes juntos")
+                        out[name] = bytes
+                    }
+                }
+                entry = zip.nextEntry // lo que no se leyo se salta sin cargarlo en memoria
+            }
+        }
     }
 
     /**
@@ -105,7 +207,7 @@ object CursorPackImporter {
 
     // ------------------------------------------------------------------ un solo archivo
     private fun importSingle(data: ByteArray, targets: Map<String, File>): CursorPackResult {
-        val cursor = CursorLoader.load(data) ?: throw IOException("El archivo no es un cursor valido")
+        val cursor = CursorLoader.load(data) ?: throw IOException("El archivo no es un cursor valido o es demasiado grande para la memoria")
         val pending = listOf("arrow", "link")
             .filter { targets[it] != null }
             .map { Pending(it, data, cursor.hotspotXPercent, cursor.hotspotYPercent) }
@@ -138,7 +240,7 @@ object CursorPackImporter {
             if (targets[shape] == null) continue
             val fileName = c.optString("file").replace('\\', '/')
             val data = files[fileName] ?: throw IOException("Falta el archivo '$fileName' del pack")
-            val cursor = CursorLoader.load(data) ?: throw IOException("'$fileName' no es un cursor valido")
+            val cursor = CursorLoader.load(data) ?: throw IOException("'$fileName' no es un cursor valido o es demasiado grande para la memoria")
             val hot = c.optJSONArray("hotspot")?.takeIf { it.length() >= 2 }
             val hx = hot?.optInt(0)?.coerceIn(0, 100) ?: cursor.hotspotXPercent
             val hy = hot?.optInt(1)?.coerceIn(0, 100) ?: cursor.hotspotYPercent
@@ -174,7 +276,7 @@ object CursorPackImporter {
         val pending = ArrayList<Pending>()
         for ((shape, c) in best) {
             if (targets[shape] == null) continue
-            val cursor = CursorLoader.load(c.bytes) ?: throw IOException("'${c.name}' no es un cursor valido")
+            val cursor = CursorLoader.load(c.bytes) ?: throw IOException("'${c.name}' no es un cursor valido o es demasiado grande para la memoria")
             pending.add(Pending(shape, c.bytes, cursor.hotspotXPercent, cursor.hotspotYPercent))
         }
         if (pending.isEmpty() && unmatched.isNotEmpty()) {
