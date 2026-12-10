@@ -53,7 +53,7 @@
     <string name="days_ago">hace %d dias</string>
     <string name="months_ago">hace %d meses</string>
     <string name="years_ago">hace %d años</string>
-    <string name="launcher_version_debug_warning">¡Estás usando una versión de prueba de %s! Esta versión puede ser inestable y está diseñada para probar nuevas funciones y ofrecer acceso anticipado. ¡No se recomienda para uso prolongado! Si encuentras algún problema, por favor repórtalo en GitHub y lo revisaremos lo antes posible.</string>
+    <string name="launcher_version_debug_warning">Eva es una version no oficial basada en Zalith Launcher 2, un proyecto de codigo abierto (GPL-3.0). No esta afiliada ni respaldada por sus desarrolladores.</string>
     <string name="launcher_version_debug_warning_cant_close">Este aviso no se puede descartar</string>
     <string name="theme_color_dynamic">Dinámico (Android 12+)</string>
     <string name="theme_color_embermire">Pantano ígneo</string>

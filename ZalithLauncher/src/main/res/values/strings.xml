@@ -123,7 +123,7 @@
     <!-- Option in the sort menu of manager screens -->
     <string name="sort_by_last_played">Sort by Last Played</string>
     <!-- Warning card shown on the home screen in test builds; %s is the launcher name -->
-    <string name="launcher_version_debug_warning">You are using a test version of %s! This version may be unstable and is primarily intended for feature testing and early access. It is not recommended for long-term use! If you encounter any issues during testing, please report them to us via GitHub and we will address them as soon as possible.</string>
+    <string name="launcher_version_debug_warning">Eva is an unofficial version based on Zalith Launcher 2, an open source project (GPL-3.0). It is not affiliated with or endorsed by its developers.</string>
     <!-- Caption on the test build warning card explaining it cannot be dismissed -->
     <string name="launcher_version_debug_warning_cant_close">This warning cannot be dismissed</string>
     <!-- Option of the theme color setting in launcher settings -->
