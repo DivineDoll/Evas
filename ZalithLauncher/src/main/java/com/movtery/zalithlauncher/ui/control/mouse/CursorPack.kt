@@ -36,16 +36,19 @@ object CursorPackImporter {
     /** Palabras del nombre de archivo que indican cada forma, en orden de prueba. */
     private val KEYWORDS: List<Pair<String, Set<String>>> = listOf(
         "not_allowed" to setOf("unavailable", "notallowed", "forbidden", "nodrop", "denied", "prohibited", "no"),
-        "link" to setOf("link", "hand", "pointing", "finger"),
+        "link" to setOf("link", "hand", "pointing", "finger", "pointer"),
         "ibeam" to setOf("text", "ibeam", "beam"),
         "crosshair" to setOf("precision", "cross", "crosshair"),
         "resize_ns" to setOf("vertical", "ns"),
         "resize_ew" to setOf("horizontal", "ew"),
         "resize_all" to setOf("move", "all", "sizeall"),
-        "arrow" to setOf("normal", "arrow", "default", "pointer"),
+        "arrow" to setOf("normal", "arrow", "default", "cursor"),
     )
 
     private val CURSOR_EXTS = setOf("ani", "cur", "ico", "png", "gif")
+
+    /** Si hay varios archivos para una misma forma gana el de mejor formato (animado primero). */
+    private val EXT_RANK = mapOf("ani" to 0, "cur" to 1, "ico" to 2, "gif" to 3, "png" to 4)
 
     private const val MAX_ENTRY_BYTES = 8 * 1024 * 1024
     private const val MAX_TOTAL_BYTES = 64 * 1024 * 1024
@@ -64,6 +67,26 @@ object CursorPackImporter {
     fun importAny(input: InputStream, targets: Map<String, File>): CursorPackResult {
         val data = readLimited(input, MAX_TOTAL_BYTES)
         return if (isZip(data)) importZip(data, targets) else importSingle(data, targets)
+    }
+
+    /**
+     * Importa varios archivos elegidos a la vez (cursores sueltos, zips o una mezcla).
+     * Un solo archivo suelto se usa para la flecha y la mano; varios se reparten por nombre.
+     * @param files pares (nombre del archivo, contenido)
+     */
+    fun importFiles(files: List<Pair<String, ByteArray>>, targets: Map<String, File>): CursorPackResult {
+        if (files.isEmpty()) throw IOException("No elegiste ningun archivo")
+        if (files.size == 1) {
+            val data = files[0].second
+            return if (isZip(data)) importZip(data, targets) else importSingle(data, targets)
+        }
+        val all = LinkedHashMap<String, ByteArray>()
+        for ((name, data) in files) {
+            if (isZip(data)) readZip(ByteArrayInputStream(data)).forEach { (n, b) -> all[n] = b }
+            else all[name] = data
+        }
+        val manifest = all["pack.json"]
+        return if (manifest != null) fromManifest(all, manifest, targets) else fromNames(all, targets)
     }
 
     /** Adivina la forma por el nombre del archivo ("Normal Select.ani" -> arrow). */
@@ -128,21 +151,37 @@ object CursorPackImporter {
         )
     }
 
-    /** Zip sin pack.json: se adivina la forma de cada archivo por su nombre. */
+    /** Archivos sin pack.json: se adivina la forma de cada uno por su nombre. */
     private fun fromNames(files: Map<String, ByteArray>, targets: Map<String, File>): CursorPackResult {
-        val picked = LinkedHashMap<String, Pair<String, ByteArray>>()
-        for ((name, bytes) in files.toSortedMap()) {
+        class Candidate(val rank: Int, val name: String, val bytes: ByteArray)
+
+        val best = LinkedHashMap<String, Candidate>()
+        val unmatched = ArrayList<String>()
+        for ((name, bytes) in files) {
             val ext = name.substringAfterLast('.', "").lowercase()
             if (ext !in CURSOR_EXTS) continue
-            val shape = guessShape(name) ?: continue
-            if (shape !in picked) picked[shape] = name to bytes // el primero (orden alfabetico) gana
+            val shape = guessShape(name)
+            if (shape == null) {
+                unmatched.add(name.substringAfterLast('/'))
+                continue
+            }
+            val cand = Candidate(EXT_RANK[ext] ?: 9, name, bytes)
+            val cur = best[shape]
+            if (cur == null || cand.rank < cur.rank || (cand.rank == cur.rank && cand.name < cur.name)) {
+                best[shape] = cand
+            }
         }
         val pending = ArrayList<Pending>()
-        for ((shape, pair) in picked) {
+        for ((shape, c) in best) {
             if (targets[shape] == null) continue
-            val (name, bytes) = pair
-            val cursor = CursorLoader.load(bytes) ?: throw IOException("'$name' no es un cursor valido")
-            pending.add(Pending(shape, bytes, cursor.hotspotXPercent, cursor.hotspotYPercent))
+            val cursor = CursorLoader.load(c.bytes) ?: throw IOException("'${c.name}' no es un cursor valido")
+            pending.add(Pending(shape, c.bytes, cursor.hotspotXPercent, cursor.hotspotYPercent))
+        }
+        if (pending.isEmpty() && unmatched.isNotEmpty()) {
+            throw IOException(
+                "No supe a que forma pertenece: " + unmatched.take(6).joinToString(", ") +
+                    ". Nombra los archivos arrow, link, ibeam, crosshair, resize_ns, resize_ew, resize_all o not_allowed."
+            )
         }
         return commit(pending, targets, "Pack", "")
     }

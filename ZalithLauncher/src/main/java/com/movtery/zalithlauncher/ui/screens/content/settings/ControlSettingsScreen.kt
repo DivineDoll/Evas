@@ -652,9 +652,9 @@ private fun ImportCursorPackButton(
 ) {
     val context = LocalContext.current
     val picker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { result ->
-        if (result != null) {
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
             TaskSystem.submitTask(
                 Task.runTask(
                     dispatcher = Dispatchers.IO,
@@ -669,9 +669,19 @@ private fun ImportCursorPackButton(
                             "resize_all" to resizeAllPointerFile,
                             "not_allowed" to notAllowedPointerFile
                         )
-                        val pack = context.contentResolver.openInputStream(result)?.use {
-                            CursorPackImporter.importAny(it, targets)
-                        } ?: error("Cannot open the selected file")
+                        val named = uris.map { uri ->
+                            val name = context.contentResolver.query(
+                                uri,
+                                arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+                                null, null, null
+                            )?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                                ?: uri.lastPathSegment ?: "file"
+                            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                                ?: error("Cannot open the selected file")
+                            if (bytes.size > 64 * 1024 * 1024) error("The selected file is too large")
+                            name to bytes
+                        }
+                        val pack = CursorPackImporter.importFiles(named, targets)
                         pack.entries.forEach { LocalFileRevisions.notifyChanged(it.file) }
                     },
                     onError = { th ->
@@ -691,7 +701,7 @@ private fun ImportCursorPackButton(
         onClick = { picker.launch(arrayOf("*/*")) },
         painter = painterResource(R.drawable.ic_mouse_filled),
         contentDescription = "Importar cursores",
-        text = "Importar cursores (zip, .customcursor o archivo)"
+        text = "Importar cursores (varios archivos, zip o .customcursor)"
     )
 }
 
