@@ -299,8 +299,8 @@ private class AnimatedColumnScopeImpl(
         val currentIndex = itemIndex++
         val ctx = rememberAnimatedContext(
             isVisible = isVisible,
-            index = if (stagger) currentIndex else 0,
-            extraDelayMillis = delay ?: 0,
+            index = 0, // Eva: sin cascada
+            extraDelayMillis = 0, // Eva: sin retraso extra
             defaultDirection = AnimatedDirection.Top
         )
         content(ctx)
@@ -356,8 +356,8 @@ private class AnimatedRowScopeImpl(
         val currentIndex = itemIndex++
         val ctx = rememberAnimatedContext(
             isVisible = isVisible,
-            index = if (stagger) currentIndex else 0,
-            extraDelayMillis = delay ?: 0,
+            index = 0, // Eva: sin cascada
+            extraDelayMillis = 0, // Eva: sin retraso extra
             defaultDirection = AnimatedDirection.Right
         )
         content(ctx)
@@ -432,8 +432,8 @@ private class AnimatedLazyListScopeImpl(
         lazyListScope.item(key = key) {
             val ctx = rememberAnimatedContext(
                 isVisible = isVisible,
-                index = if (stagger) currentIndex else 0,
-                extraDelayMillis = delay ?: 0,
+                index = 0, // Eva: sin cascada
+                extraDelayMillis = 0, // Eva: sin retraso extra
                 defaultDirection = AnimatedDirection.Top
             )
             content(ctx)
